@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NetSniff — Real-Time Network Packet Sniffer</title>
+  <meta name="description" content="A powerful, elegant, real-time network protocol analyzer and packet sniffer dashboard.">
+  
+  <!-- CSS Stylesheet -->
+  <link rel="stylesheet" href="css/style.css">
+  
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  
+  <!-- Socket.IO CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.6.0/dist/socket.io.min.js"></script>
+</head>
+<body>
+
+  <!-- App Header -->
+  <header>
+    <div class="brand">
+      <div class="stat-icon" style="border: none; background: rgba(0,245,255,0.1); width: 36px; height: 36px; color: var(--neon-cyan)">
+        <i class="fa-solid fa-circle-nodes"></i>
+      </div>
+      <h1>NetSniff</h1>
+      <span class="badge">Live analyzer</span>
+    </div>
+    
+    <!-- Capture Controls -->
+    <div class="controls-container">
+      <div class="input-group">
+        <select id="interface-select" aria-label="Select Network Interface">
+          <option value="auto">Loading Interfaces...</option>
+        </select>
+      </div>
+      
+      <div class="input-group">
+        <input type="text" id="filter-input" placeholder="e.g. tcp, udp port 53, host 8.8.8.8" aria-label="BPF Filter string">
+      </div>
+      
+      <button id="btn-start" class="btn btn-start">
+        <i class="fa-solid fa-play"></i> Start Capture
+      </button>
+      <button id="btn-stop" class="btn btn-stop">
+        <i class="fa-solid fa-square"></i> Stop
+      </button>
+      
+      <div id="capture-status" class="status-indicator">
+        <span class="status-dot"></span>
+        <span id="status-text">Stopped</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Dashboard Grid -->
+  <main class="dashboard-grid">
+    
+    <!-- Quick Stats Cards Row -->
+    <section class="stats-row">
+      <!-- Total Packets Card -->
+      <div class="glass-card stat-card">
+        <div class="stat-icon"><i class="fa-solid fa-box-open"></i></div>
+        <div class="stat-info">
+          <span class="stat-label">Total Packets</span>
+          <span id="stat-total" class="stat-value">0</span>
+        </div>
+      </div>
+      <!-- TCP Packets Card -->
+      <div class="glass-card stat-card">
+        <div class="stat-icon"><i class="fa-solid fa-arrows-left-right-to-line"></i></div>
+        <div class="stat-info">
+          <span class="stat-label">TCP Packets</span>
+          <span id="stat-tcp" class="stat-value">0</span>
+        </div>
+      </div>
+      <!-- UDP Packets Card -->
+      <div class="glass-card stat-card">
+        <div class="stat-icon"><i class="fa-solid fa-bolt"></i></div>
+        <div class="stat-info">
+          <span class="stat-label">UDP Packets</span>
+          <span id="stat-udp" class="stat-value">0</span>
+        </div>
+      </div>
+      <!-- Data Volume Card -->
+      <div class="glass-card stat-card">
+        <div class="stat-icon"><i class="fa-solid fa-chart-simple"></i></div>
+        <div class="stat-info">
+          <span class="stat-label">Data Volume</span>
+          <span id="stat-data" class="stat-value">0 B</span>
+        </div>
+      </div>
+    </section>
+    
+    <!-- Charts Row -->
+    <section class="charts-row">
+      <!-- Protocol Distribution Donut Chart -->
+      <div class="glass-card">
+        <div class="chart-title">
+          <span><i class="fa-solid fa-pie-chart"></i> Protocol Distribution</span>
+        </div>
+        <div class="chart-container">
+          <canvas id="protocolChart"></canvas>
+        </div>
+      </div>
+      
+      <!-- Packets per second Line Chart -->
+      <div class="glass-card">
+        <div class="chart-title">
+          <span><i class="fa-solid fa-line-chart"></i> Real-time Traffic Rate</span>
+          <span style="font-size: 0.75rem; font-family: monospace; color: var(--neon-cyan)" id="pps-counter">0 packets/s</span>
+        </div>
+        <div class="chart-container">
+          <canvas id="trafficChart"></canvas>
+        </div>
+      </div>
+    </section>
+    
+    <!-- Live Packet Table Section -->
+    <section class="glass-card packet-table-section">
+      <div class="table-toolbar">
+        <div class="toolbar-title">
+          <i class="fa-solid fa-list"></i> Live Packet Capture Log
+        </div>
+        <div class="toolbar-actions">
+          <button id="btn-clear" class="btn btn-secondary">
+            <i class="fa-solid fa-trash-can"></i> Clear Table
+          </button>
+          <button id="btn-export-csv" class="btn btn-secondary">
+            <i class="fa-solid fa-file-csv"></i> Export CSV
+          </button>
+          <button id="btn-export-pcap" class="btn btn-secondary">
+            <i class="fa-solid fa-file-arrow-down"></i> Export PCAP
+          </button>
+        </div>
+      </div>
+      
+      <div class="table-wrapper">
+        <table id="packet-table">
+          <thead>
+            <tr>
+              <th style="width: 50px;">#</th>
+              <th style="width: 110px;">Time</th>
+              <th>Source IP</th>
+              <th style="width: 30px; text-align: center;"></th>
+              <th>Destination IP</th>
+              <th style="width: 100px;">Protocol</th>
+              <th style="width: 90px;">Length</th>
+              <th style="width: 150px;">Flags</th>
+            </tr>
+          </thead>
+          <tbody id="packet-table-body">
+            <!-- Packets injected dynamically by table.js -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Slide-out Packet Inspector Sidebar -->
+  <aside id="inspector-panel" class="inspector-panel" aria-label="Packet Details Inspector">
+    <div class="inspector-header">
+      <h2 class="inspector-title">
+        <i class="fa-solid fa-magnifying-glass"></i> Packet Inspector
+      </h2>
+      <button id="btn-inspector-close" class="inspector-close" aria-label="Close Inspector">
+        <i class="fa-solid fa-times"></i>
+      </button>
+    </div>
+    
+    <div class="inspector-content">
+      <!-- General Metadata Section -->
+      <div class="inspector-section">
+        <span class="section-title">General Info</span>
+        <div class="info-grid">
+          <div class="info-item">
+            <span class="info-label">Packet ID</span>
+            <span id="insp-id" class="info-value">-</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">Timestamp</span>
+            <span id="insp-time" class="info-value">-</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">Protocol</span>
+            <span id="insp-proto" class="info-value">-</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">Length</span>
+            <span id="insp-len" class="info-value">-</span>
+          </div>
+        </div>
+      </div>
+      
+      <!-- IP Layer Metadata -->
+      <div class="inspector-section">
+        <span class="section-title">IP Protocol Header</span>
+        <div class="info-grid">
+          <div class="info-item">
+            <span class="info-label">Source</span>
+            <span id="insp-src" class="info-value">-</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">Destination</span>
+            <span id="insp-dst" class="info-value">-</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">TTL</span>
+            <span id="insp-ttl" class="info-value">-</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">TCP Flags</span>
+            <span id="insp-flags" class="info-value">-</span>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Encapsulated Layers -->
+      <div class="inspector-section">
+        <span class="section-title">Parsed Protocol Layers</span>
+        <div class="info-grid" style="grid-template-columns: 1fr;">
+          <div class="info-item">
+            <span class="info-label">Stack</span>
+            <span id="insp-stack" class="info-value" style="color: var(--neon-cyan)">-</span>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Payload Tabs -->
+      <div class="inspector-section tab-container">
+        <span class="section-title">Raw Payload Data</span>
+        <div class="tab-headers">
+          <button id="tab-btn-text" class="tab-btn active">Text View</button>
+          <button id="tab-btn-hex" class="tab-btn">Hex Dump</button>
+        </div>
+        <div id="insp-payload-content" class="tab-content">
+          <!-- Text or hex payload injected dynamically -->
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Glue Scripts -->
+  <script src="js/charts.js"></script>
+  <script src="js/table.js"></script>
+  <script src="js/inspector.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
